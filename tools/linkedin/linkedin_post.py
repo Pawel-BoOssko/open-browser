@@ -41,15 +41,35 @@ access_token = tokens.get("access_token")
 
 # --- Refresh token if needed ---
 def refresh():
+    refresh_token = tokens.get("refresh_token")
+    if not refresh_token:
+        print("NO_REFRESH_TOKEN - run linkedin_auth.py again")
+        raise SystemExit(1)
+
     resp = auth.exchange_refresh_token_for_access_token(
-        refresh_token=tokens["refresh_token"]
+        refresh_token=refresh_token
     )
-    tokens["access_token"] = resp.access_token
-    tokens["refresh_token"] = resp.refresh_token
-    tokens["expires_in"] = resp.expires_in
-    tokens["scope"] = resp.scope
+    status = getattr(resp, "status_code", None)
+    new_access_token = getattr(resp, "access_token", None)
+    new_refresh_token = getattr(resp, "refresh_token", None)
+
+    if status is not None and status >= 400:
+        print("REFRESH_FAILED", status)
+        raise SystemExit(1)
+    if not new_access_token:
+        print("REFRESH_FAILED_NO_ACCESS_TOKEN")
+        raise SystemExit(1)
+
+    tokens["access_token"] = new_access_token
+    if new_refresh_token:
+        tokens["refresh_token"] = new_refresh_token
+    tokens["expires_in"] = getattr(resp, "expires_in", tokens.get("expires_in"))
+    tokens["scope"] = getattr(resp, "scope", tokens.get("scope"))
+    refresh_expires = getattr(resp, "refresh_token_expires_in", None)
+    if refresh_expires is not None:
+        tokens["refresh_token_expires_in"] = refresh_expires
     TOKEN_PATH.write_text(json.dumps(tokens, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    return resp.access_token
+    return new_access_token
 
 
 if not access_token:
